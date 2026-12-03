@@ -11,7 +11,9 @@ Keep it factual: Chewbot treats this as the source of truth.
 - OneSila is the PIM (product information management) system the listings team uses to create products and push listings to marketplaces.
 
 ## Common issues & fixes
-(Add Q&As here, e.g.)
+Sync error messages and their fixes are in error-messages.md.
+
+(Add other Q&As here, e.g.)
 - **Q:** ...
   **A:** ...
 

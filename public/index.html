@@ -784,7 +784,7 @@
             document.getElementById('addCategoryModal').setAttribute('data-original-type', isDuplicate ? '' : cat.product_type);
             document.getElementById('categoryModalTitle').textContent = isDuplicate ? "Duplicate Category" : "Edit Category";
             document.getElementById('cat_productType').value = cat.product_type + (isDuplicate ? " (Copy)" : "");
-            document.getElementById('cat_productType').disabled = !isDuplicate;
+            document.getElementById('cat_productType').disabled = false; // admins can rename when editing
             
             ['amazon','ebay','shein','debenhams','therange','tesco','bnq'].forEach(ch => document.getElementById('cat_'+ch).value = cat[ch] || '');
             openModal('addCategoryModal');
@@ -807,22 +807,24 @@
 
             const originalType = document.getElementById('addCategoryModal').getAttribute('data-original-type');
             try {
+                let res;
                 if (originalType && originalType !== type) {
-                    await fetchWithBust('/api/categories/delete', {
+                    // Renaming an existing category
+                    res = await fetchWithBust('/api/categories/rename', {
                         method: 'POST',
                         headers: {'Content-Type':'application/json'},
-                        body: JSON.stringify({ product_type: originalType })
+                        body: JSON.stringify({ ...payload, original_type: originalType })
                     });
+                } else {
+                    res = await fetchWithBust('/api/categories', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
                 }
-                
-                const res = await fetchWithBust('/api/categories', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
                 const data = await res.json();
                 
                 if (data.success) {
                     showToast("Saved globally!");
                     closeModal('addCategoryModal');
                     renderCategoryGrid();
-                } else showToast("Failed to save to database", true);
+                } else showToast(data.message || "Failed to save to database", true);
             } catch(err) { showToast("Database offline", true); }
         }
 

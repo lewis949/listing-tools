@@ -164,6 +164,56 @@ app.post('/api/categories/delete', async (req, res) => {
     }
 });
 
+// Rename a category (admin only). Also saves the channel IDs sent with it.
+app.post('/api/categories/rename', async (req, res) => {
+    if (!req.session || !req.session.isAdmin) return res.status(403).json({ success: false, message: 'Admins only' });
+    if (!pool) return res.status(500).json({ success: false, message: 'No DB Connection' });
+    const { original_type, product_type, amazon, ebay, shein, debenhams, therange, tesco, bnq } = req.body;
+    const oldName = String(original_type || '').trim();
+    const newName = String(product_type || '').trim();
+    if (!oldName || !newName) return res.status(400).json({ success: false, message: 'Both the old and new names are required' });
+
+    const client = await pool.connect();
+    try {
+        // Don't overwrite a different category that already uses the new name
+        if (newName.toLowerCase() !== oldName.toLowerCase()) {
+            const clash = await client.query(
+                'SELECT 1 FROM categories WHERE LOWER(product_type) = LOWER($1) AND is_deleted = FALSE', [newName]);
+            if (clash.rowCount) return res.status(409).json({ success: false, message: `A category called "${newName}" already exists` });
+        }
+
+        await client.query('BEGIN');
+        // Clear out any old deleted entry that used the new name
+        await client.query('DELETE FROM categories WHERE product_type = $1 AND is_deleted = TRUE AND product_type <> $2', [newName, oldName]);
+        const ids = [amazon, ebay, shein, debenhams, therange, tesco, bnq];
+        const updated = await client.query(`
+            UPDATE categories SET product_type = $1, amazon = $3, ebay = $4, shein = $5, debenhams = $6,
+                therange = $7, tesco = $8, bnq = $9, is_deleted = FALSE
+            WHERE product_type = $2
+        `, [newName, oldName, ...ids]);
+
+        if (updated.rowCount === 0) {
+            // A built-in default category that isn't in the database yet:
+            // save it under the new name and hide the old default name
+            await client.query(`
+                INSERT INTO categories (product_type, amazon, ebay, shein, debenhams, therange, tesco, bnq, is_deleted)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE)
+            `, [newName, ...ids]);
+            await client.query(`
+                INSERT INTO categories (product_type, is_deleted) VALUES ($1, TRUE)
+                ON CONFLICT (product_type) DO UPDATE SET is_deleted = TRUE
+            `, [oldName]);
+        }
+        await client.query('COMMIT');
+        res.json({ success: true });
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        res.status(500).json({ success: false, message: err.message });
+    } finally {
+        client.release();
+    }
+});
+
 /* ---------------------------------------------------
    ADMIN AUTH ENDPOINTS
 --------------------------------------------------- */
@@ -230,7 +280,7 @@ How to answer:
 - If someone asks who the real Chewis is: he's Lew, the human you're modelled on.
 - Be concise and practical: short paragraphs or numbered steps. Use **bold** for button and field names. No headings or tables.
 - Use a warm, upbeat, slightly cheeky British tone. Keep it professional.
-- If the user pastes an error message, match it to a pattern in the error-messages section of the knowledge base, even though the property names, values and SKUs will differ from the example. Give that pattern's fix with their exact property/value/SKU swapped in. Use mood "thinking" for error fixes.
+- If the user pastes an error message, match it to a pattern in the error-messages section of the knowledge base, even though the property names, values and SKUs will differ from the example. Give ONLY that pattern's documented fix, with their exact property/value/SKU swapped in. Never add your own solutions, alternatives, extra steps or suggestions (for example, never suggest changing a property's type or level). Use mood "thinking" for error fixes.
 - Ask one short clarifying question if the request is too vague to help with.
 - Politely decline topics unrelated to OneSila, product listings or e-commerce operations.
 
